@@ -11,6 +11,7 @@ import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
+import android.bluetooth.le.ScanSettings
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -34,6 +35,8 @@ class MainActivity : Activity() {
     private var gatt: BluetoothGatt? = null
     private var scanning = false
     private val found = linkedMapOf<String, BluetoothDevice>()
+    private val deviceRows = linkedMapOf<String, Button>()
+    private val deviceNames = linkedMapOf<String, String>()
 
     private lateinit var status: TextView
     private lateinit var devicesBox: LinearLayout
@@ -165,13 +168,21 @@ class MainActivity : Activity() {
             return
         }
         found.clear()
+        deviceRows.clear()
+        deviceNames.clear()
         devicesBox.removeAllViews()
         scanning = true
         scanButton.isEnabled = false
-        status.text = "Buscando dispositivos BLE durante 15 segundos…"
+        status.text = "Buscando todos los dispositivos BLE (incluido EF-P32M0924)…"
         try {
-            scanner.startScan(scanCallback)
-            handler.postDelayed({ if (scanning) stopScan() }, 15_000)
+            // No se aplica filtro de nombre ni de UUID: algunos EcoFlow anuncian
+            // el nombre solamente dentro del registro de escaneo y no en device.name.
+            val settings = ScanSettings.Builder()
+                .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+                .setReportDelay(0)
+                .build()
+            scanner.startScan(null, settings, scanCallback)
+            handler.postDelayed({ if (scanning) stopScan() }, 30_000)
         } catch (e: SecurityException) {
             scanning = false
             scanButton.isEnabled = true
@@ -183,16 +194,35 @@ class MainActivity : Activity() {
         try { bluetoothAdapter?.bluetoothLeScanner?.stopScan(scanCallback) } catch (_: Exception) { }
         scanning = false
         scanButton.isEnabled = true
-        status.text = if (found.isEmpty()) "No se encontraron dispositivos BLE." else "Búsqueda terminada: ${found.size} dispositivo(s)."
+        status.text = if (found.isEmpty()) {
+            "No se encontraron anuncios BLE. Acerca la DELTA 3 Classic, activa Bluetooth y vuelve a buscar."
+        } else {
+            "Búsqueda terminada: ${found.size} dispositivo(s). Selecciona EF-P32M0924 si aparece."
+        }
     }
 
     private val scanCallback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
             val device = result.device
             val address = try { device.address } catch (_: SecurityException) { return }
-            if (found.containsKey(address)) return
-            found[address] = device
-            runOnUiThread { addDevice(device, result.rssi) }
+            val advertisedName = result.scanRecord?.deviceName
+            val cachedName = try { device.name } catch (_: SecurityException) { null }
+            val name = advertisedName?.takeIf { it.isNotBlank() }
+                ?: cachedName?.takeIf { it.isNotBlank() }
+                ?: "Dispositivo BLE sin nombre"
+            runOnUiThread {
+                found[address] = device
+                val oldName = deviceNames[address]
+                // Actualiza la fila si Android recibió el nombre después del primer anuncio.
+                if (oldName != name || !deviceRows.containsKey(address)) {
+                    deviceNames[address] = name
+                    addOrUpdateDevice(device, address, name, result.rssi)
+                }
+            }
+        }
+
+        override fun onBatchScanResults(results: MutableList<ScanResult>) {
+            results.forEach { onScanResult(ScanSettings.CALLBACK_TYPE_ALL_MATCHES, it) }
         }
 
         override fun onScanFailed(errorCode: Int) {
@@ -204,12 +234,16 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun addDevice(device: BluetoothDevice, rssi: Int) {
-        val name = try { device.name ?: "Dispositivo sin nombre" } catch (_: SecurityException) { "Dispositivo Bluetooth" }
-        devicesBox.addView(Button(this).apply {
-            text = "$name\n${device.address} · señal $rssi dBm\nTOCAR PARA CONECTAR"
-            setOnClickListener { connect(device) }
-        })
+    private fun addOrUpdateDevice(device: BluetoothDevice, address: String, name: String, rssi: Int) {
+        val row = deviceRows[address] ?: Button(this).also { button ->
+            button.setOnClickListener {
+                val selected = found[address]
+                if (selected != null) connect(selected)
+            }
+            deviceRows[address] = button
+            devicesBox.addView(button)
+        }
+        row.text = "$name\n$address · señal $rssi dBm\nTOCAR PARA CONECTAR"
     }
 
     private fun connect(device: BluetoothDevice) {
