@@ -1,23 +1,19 @@
-# EcoFlow Control (Android)
+# EcoFlow Control
 
-Proyecto Android nativo en Kotlin, preparado para compilar el APK mediante GitHub Actions.
+Android application foundation for discovering and inspecting EcoFlow devices over Bluetooth Low Energy (BLE).
 
-## Primera versión
-- Solicita los permisos Bluetooth correspondientes a Android.
-- Busca dispositivos Bluetooth Low Energy (BLE).
-- Muestra nombre, dirección y señal.
-- Permite conectar y descubrir servicios y características GATT.
-- No envía comandos de control todavía.
+## Current implementation
 
-## Importante sobre compatibilidad
-EcoFlow tiene diferentes familias y generaciones de estaciones. El descubrimiento BLE por sí solo no permite controlar todos los modelos: hacen falta UUID, autenticación, formato de mensajes y comandos específicos del modelo/firmware. Esta base no inventa comandos ni promete compatibilidad universal. El siguiente paso es integrar y probar el protocolo del modelo concreto antes de habilitar controles de carga, AC/DC o batería.
+- BLE scan and device list.
+- GATT connection and service/characteristic discovery.
+- Attempts to read the standard Bluetooth Battery Service (UUID `180F`) and Battery Level characteristic (`2A19`) when exposed by the connected device.
+- Dashboard placeholders for input/output power and estimated runtime.
+- Clearly disabled controls for AC, USB, DC, charging settings and automations until a verified model-specific protocol is integrated.
 
-## Compilar
-El workflow `.github/workflows/android.yml` compila con JDK 17 y Gradle 8.9. Después de subir el proyecto a GitHub:
-1. Abre la pestaña **Actions**.
-2. Entra en **Build EcoFlow Control APK**.
-3. Espera a que termine correctamente.
-4. Descarga el artefacto **EcoFlow-Control-debug**.
+## Important compatibility and safety note
 
-Paquete: `com.xodos.ecoflowcontrol`
-Versión inicial: `1.0.0`
+EcoFlow products do not expose one universal, publicly documented BLE command protocol across every model and firmware. This project does not guess packet formats or send unverified write commands. Reading a standard BLE battery characteristic is possible only when the device exposes that standard service. EcoFlow-specific telemetry and control require a verified protocol adapter or authorized cloud API integration for each supported product family. Consequently, the current project is a discovery and integration foundation, not yet a replacement for the official EcoFlow app.
+
+## Build
+
+GitHub Actions builds a debug APK and uploads it as the `EcoFlow-Control-APK` artifact.
